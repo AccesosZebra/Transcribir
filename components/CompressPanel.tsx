@@ -43,7 +43,7 @@ function Result({ item, onDownload }: { item: CompressItem; onDownload: () => vo
         {formatBytes(item.file.size)} → <span className="text-fg">{formatBytes(item.outSize)}</span>{' '}
         <span className="whitespace-nowrap">{change > 0 ? `(−${change} %)` : '(ya estaba comprimido)'}</span>
       </p>
-      <button onClick={onDownload} disabled={item.downloaded} className={`${toolBtn} bg-accent text-on-accent hover:opacity-90`}>
+      <button onClick={onDownload} disabled={item.downloaded} data-ds-theme="dark" className={`focus-on-light ${toolBtn} edge-on-light bg-accent text-on-accent hover:opacity-90`}>
         {item.downloaded ? <Check strokeWidth={1.75} size={16} /> : <Download strokeWidth={1.5} size={16} />}
         {item.downloaded ? 'Descargado' : 'Descargar'}
       </button>
@@ -80,7 +80,8 @@ export default function CompressPanel() {
       </div>
 
       <div className="lg:col-span-7">
-        <div className="rounded-card bg-surface border border-line shadow-card p-4 flex flex-col gap-3">
+        {/* Tarjeta blanca como la de resultados del transcriptor (ResultPanel). */}
+        <div className="theme-light rounded-card bg-surface border border-line shadow-card p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
             <span className="label">Videos</span>
             {finished > 0 && (
