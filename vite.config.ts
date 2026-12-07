@@ -7,9 +7,13 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
   },
-  // Esto permite que el código cliente acceda a variables del entorno durante el build
+  // Solo valores PÚBLICOS: todo lo que se define aquí queda visible en el JS del navegador.
+  // La API key de Gemini NO va aquí: vive en el servidor (server/index.mjs).
   define: {
-    'process.env.API_KEY': JSON.stringify(process.env.API_KEY || ''),
     'process.env.GOOGLE_CLIENT_ID': JSON.stringify(process.env.GOOGLE_CLIENT_ID || '')
+  },
+  // En desarrollo, la API la sirve `npm run server` (server/index.mjs) con PORT=8080.
+  server: {
+    proxy: { '/api': 'http://localhost:8080', '/upload': 'http://localhost:8080' }
   }
 });

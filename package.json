@@ -1,4 +1,3 @@
-
 {
   "name": "video-transcriber-pro",
   "private": true,
@@ -7,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "server": "node server/index.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.34.0",

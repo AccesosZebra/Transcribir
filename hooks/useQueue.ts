@@ -11,11 +11,19 @@ function newId(): string {
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+/** Traduce errores del proxy (sesión vencida, límite de uso) a mensajes claros. */
+function friendlyError(err: any): string {
+  const msg = String(err?.message || '');
+  if (/\b401\b|Sesión inválida|sesión expiró/i.test(msg)) return 'Tu sesión expiró. Cierra sesión y vuelve a entrar.';
+  if (/\b429\b|Demasiadas peticiones/i.test(msg)) return 'Alcanzaste el límite de uso por hora. Intenta más tarde.';
+  return msg || 'No se pudo procesar el archivo. Intenta de nuevo.';
+}
+
 /**
  * Cola de archivos que se procesan EN SERIE, uno por uno: cada audio se decodifica
  * completo en memoria, así que procesar varios a la vez podría agotar el navegador.
  */
-export function useQueue(apiKey: string) {
+export function useQueue() {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -24,11 +32,6 @@ export function useQueue(apiKey: string) {
     setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
   const run = async (item: QueueItem) => {
-    if (!apiKey.trim()) {
-      update(item.id, { status: 'error', error: 'No se encontró una API Key configurada en el entorno.' });
-      return;
-    }
-
     const startedAt = performance.now();
     update(item.id, { status: 'extracting', error: undefined });
 
@@ -36,7 +39,7 @@ export function useQueue(apiKey: string) {
       const { blob, duration } = await extractAudioFromVideo(item.file);
       update(item.id, { status: 'transcribing', duration });
 
-      const segments = await transcribeAudio(blob, duration, apiKey);
+      const segments = await transcribeAudio(blob, duration);
       update(item.id, {
         status: 'done',
         result: {
@@ -51,7 +54,7 @@ export function useQueue(apiKey: string) {
       console.error(err);
       update(item.id, {
         status: 'error',
-        error: err.message || 'No se pudo procesar el archivo. Verifica que la API Key sea válida.',
+        error: friendlyError(err),
       });
     }
   };
@@ -108,13 +111,13 @@ export function useQueue(apiKey: string) {
 
   const translate = async (item: QueueItem, language: LanguageCode) => {
     if (!item.result) return;
-    const translated = await translateSegments(item.result.segments, language, apiKey);
+    const translated = await translateSegments(item.result.segments, language);
     patchResult(item.id, (r) => ({ translations: { ...r.translations, [language]: translated } }));
   };
 
   const summarizeItem = async (item: QueueItem) => {
     if (!item.result) return;
-    const summary = await summarize(item.result.text, apiKey);
+    const summary = await summarize(item.result.text);
     patchResult(item.id, () => ({ summary }));
   };
 

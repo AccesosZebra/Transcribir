@@ -7,6 +7,7 @@ import Footer from './components/Footer';
 import DropZone from './components/DropZone';
 import FileQueue from './components/FileQueue';
 import ResultPanel from './components/ResultPanel';
+import { Session, clearSession, loadSession, loginWithGoogle } from './services/session';
 
 const STATUS_FOR_PANEL: Record<QueueStatus, AppStatus> = {
   queued: AppStatus.QUEUED,
@@ -18,82 +19,25 @@ const STATUS_FOR_PANEL: Record<QueueStatus, AppStatus> = {
 
 const ALLOWED_DOMAIN = 'zebradigital.marketing';
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
-const USER_STORAGE_KEY = 'ZEBRA_USER';
-
-interface AuthUser {
-  email: string;
-  name?: string;
-  picture?: string;
-}
-
-// Decodifica el payload de un JWT (sin verificar firma: es una puerta de UI, no seguridad de servidor)
-function decodeJwt(token: string): any {
-  const part = token.split('.')[1];
-  const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
-  const json = decodeURIComponent(
-    atob(base64)
-      .split('')
-      .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-      .join('')
-  );
-  return JSON.parse(json);
-}
 
 export default function App() {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  // La sesión la emite el servidor tras verificar el login de Google (ver server/index.mjs).
+  const [user, setUser] = useState<Session | null>(() => loadSession());
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [apiKey, setApiKey] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const queue = useQueue(apiKey);
+  const queue = useQueue();
 
   const googleBtnRef = useRef<HTMLDivElement>(null);
 
-  // La API Key siempre viene del entorno (Easy Panel). Como respaldo, localStorage.
-  useEffect(() => {
-    const envKey = process.env.API_KEY;
-    if (envKey) {
-      setApiKey(envKey);
-      return;
-    }
-    const savedKey = localStorage.getItem('GEMINI_API_KEY');
-    if (savedKey) setApiKey(savedKey);
-  }, []);
-
-  // Restaurar sesión previa
-  useEffect(() => {
-    const saved = localStorage.getItem(USER_STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed: AuthUser = JSON.parse(saved);
-        if (parsed.email && parsed.email.toLowerCase().endsWith('@' + ALLOWED_DOMAIN)) {
-          setUser(parsed);
-        }
-      } catch {
-        /* noop */
-      }
-    }
-  }, []);
-
-  const handleCredential = useCallback((response: any) => {
+  const handleCredential = useCallback(async (response: any) => {
     try {
-      const payload = decodeJwt(response.credential);
-      const email: string = (payload.email || '').toLowerCase();
-      const domainOk =
-        email.endsWith('@' + ALLOWED_DOMAIN) || payload.hd === ALLOWED_DOMAIN;
-
-      if (!payload.email_verified || !domainOk) {
-        setAuthError(`Acceso restringido a cuentas @${ALLOWED_DOMAIN}.`);
-        (window as any).google?.accounts.id.disableAutoSelect();
-        return;
-      }
-
-      const authed: AuthUser = { email, name: payload.name, picture: payload.picture };
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(authed));
+      const session = await loginWithGoogle(response.credential);
       setAuthError(null);
-      setUser(authed);
-    } catch {
-      setAuthError('No se pudo validar el inicio de sesión. Intenta de nuevo.');
+      setUser(session);
+    } catch (err: any) {
+      (window as any).google?.accounts.id.disableAutoSelect();
+      setAuthError(err?.message || 'No se pudo validar el inicio de sesión. Intenta de nuevo.');
     }
   }, []);
 
@@ -133,7 +77,7 @@ export default function App() {
   }, [user, handleCredential]);
 
   const logout = () => {
-    localStorage.removeItem(USER_STORAGE_KEY);
+    clearSession();
     (window as any).google?.accounts.id.disableAutoSelect();
     setUser(null);
     queue.reset();

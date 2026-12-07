@@ -1,6 +1,7 @@
-import { GoogleGenAI, GenerateContentResponse, FinishReason, ThinkingLevel, Type, createUserContent, createPartFromUri } from "@google/genai";
+import { GenerateContentResponse, FinishReason, ThinkingLevel, Type, createUserContent, createPartFromUri } from "@google/genai";
 import { Segment } from "../types";
 import { parseTimestamp } from "./formatService";
+import { geminiClient } from "./session";
 
 // Gemini limita cada petición con datos "inline" a ~20 MB en total. El base64 infla
 // el audio un 33%, así que por encima de ~14 MB de WAV hay que usar la Files API.
@@ -73,8 +74,8 @@ export function assertComplete(response: GenerateContentResponse, what: string, 
   }
 }
 
-export async function transcribeAudio(audioBlob: Blob, duration: number, apiKey: string): Promise<Segment[]> {
-  const ai = new GoogleGenAI({ apiKey: apiKey || process.env.API_KEY || '' });
+export async function transcribeAudio(audioBlob: Blob, duration: number): Promise<Segment[]> {
+  const ai = geminiClient();
 
   let contents: any;
 

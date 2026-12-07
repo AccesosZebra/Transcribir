@@ -1,6 +1,7 @@
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { ThinkingLevel, Type } from "@google/genai";
 import { Segment, Summary } from "../types";
 import { MODEL, assertComplete, looksFormatted } from "./geminiService";
+import { geminiClient } from "./session";
 
 export const LANGUAGES = [
   { code: 'es', name: 'Español' },
@@ -18,10 +19,6 @@ export function languageName(code: LanguageCode): string {
 // Segmentos por petición al traducir; mantiene cada respuesta lejos del límite de salida.
 const TRANSLATE_CHUNK = 250;
 
-function client(apiKey: string) {
-  return new GoogleGenAI({ apiKey: apiKey || process.env.API_KEY || '' });
-}
-
 function parseJson(raw: string | undefined): any {
   try {
     return JSON.parse(raw || '');
@@ -34,8 +31,8 @@ function parseJson(raw: string | undefined): any {
  * Traduce el texto de cada segmento y conserva sus tiempos y oradores,
  * así el SRT traducido sigue sincronizado con el video.
  */
-export async function translateSegments(segments: Segment[], language: LanguageCode, apiKey: string): Promise<Segment[]> {
-  const ai = client(apiKey);
+export async function translateSegments(segments: Segment[], language: LanguageCode): Promise<Segment[]> {
+  const ai = geminiClient();
   const target = languageName(language);
   const translated: string[] = [];
 
@@ -90,8 +87,8 @@ Reglas: devuelve exactamente los mismos índices, en el mismo orden y uno por fr
 }
 
 /** Resumen breve y puntos clave, siempre en español, a partir de la transcripción. */
-export async function summarize(text: string, apiKey: string): Promise<Summary> {
-  const ai = client(apiKey);
+export async function summarize(text: string): Promise<Summary> {
+  const ai = geminiClient();
 
   const response = await ai.models.generateContent({
     model: MODEL,
