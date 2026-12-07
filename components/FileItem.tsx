@@ -19,9 +19,15 @@ interface FileItemProps {
   onSelect?: () => void;
   onRemove?: () => void;
   onRetry?: () => void;
+  /** Texto del chip de estado, si no es el del transcriptor. */
+  statusLabel?: string;
+  /** Avance conocido (0–1); sin él, la barra en proceso es indeterminada. */
+  progress?: number;
+  /** Fila extra bajo el nombre (p. ej. resultado y descarga del compresor). */
+  children?: React.ReactNode;
 }
 
-export default function FileItem({ file, status, duration, selected, onSelect, onRemove, onRetry }: FileItemProps) {
+export default function FileItem({ file, status, duration, selected, onSelect, onRemove, onRetry, statusLabel, progress, children }: FileItemProps) {
   const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name);
   const Icon = isVideo ? FileVideo : FileAudio;
   const busy = status === 'extracting' || status === 'transcribing';
@@ -58,7 +64,7 @@ export default function FileItem({ file, status, duration, selected, onSelect, o
               status === 'error' ? 'border-line text-danger' : status === 'done' ? 'border-accent text-fg' : 'border-line text-muted'
             }`}
           >
-            {STATUS_LABEL[status]}
+            {statusLabel ?? STATUS_LABEL[status]}
           </span>
           {onRetry && status === 'error' && (
             <button
@@ -80,8 +86,11 @@ export default function FileItem({ file, status, duration, selected, onSelect, o
           )}
         </div>
       </div>
+      {children}
       <div className="w-full bg-surface h-1 rounded-full overflow-hidden">
-        {busy ? (
+        {busy && progress !== undefined ? (
+          <div className="h-full bg-accent rounded-full transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+        ) : busy ? (
           <div className="bar-indeterminate h-full bg-accent rounded-full" />
         ) : (
           <div className={`h-full rounded-full ${status === 'done' ? 'bg-accent w-full' : 'w-0'}`} />

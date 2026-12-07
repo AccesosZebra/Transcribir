@@ -14,6 +14,8 @@ RUN npm run build
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+# FFmpeg para el compresor de video (server/index.mjs)
+RUN apk add --no-cache ffmpeg
 COPY --from=build /app/dist /app/dist
 COPY server /app/server
 USER node

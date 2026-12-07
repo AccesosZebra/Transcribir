@@ -7,6 +7,8 @@ import Footer from './components/Footer';
 import DropZone from './components/DropZone';
 import FileQueue from './components/FileQueue';
 import ResultPanel from './components/ResultPanel';
+import CompressPanel from './components/CompressPanel';
+import Segmented from './components/Segmented';
 import { Session, clearSession, loadSession, loginWithGoogle } from './services/session';
 
 const STATUS_FOR_PANEL: Record<QueueStatus, AppStatus> = {
@@ -17,6 +19,11 @@ const STATUS_FOR_PANEL: Record<QueueStatus, AppStatus> = {
   error: AppStatus.ERROR,
 };
 
+const TOOLS = [
+  { id: 'transcribir' as const, label: 'Transcribir' },
+  { id: 'comprimir' as const, label: 'Comprimir' },
+];
+
 const ALLOWED_DOMAIN = 'zebradigital.marketing';
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 
@@ -25,6 +32,7 @@ export default function App() {
   const [user, setUser] = useState<Session | null>(() => loadSession());
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const [tool, setTool] = useState<'transcribir' | 'comprimir'>('transcribir');
   const [notice, setNotice] = useState<string | null>(null);
   const queue = useQueue();
 
@@ -132,11 +140,30 @@ export default function App() {
       <Header email={user.email} onLogout={logout} />
 
       <main className="flex-grow w-full max-w-7xl mx-auto px-4 lg:px-12 pt-24 pb-16">
-        <div className="max-w-3xl mb-6">
-          <h1 className="text-2xl md:text-3xl font-semibold tracking-tight mb-1.5">Transcribir audio y video</h1>
-          <p className="text-base text-muted">Sube uno o varios archivos MP4, MOV, MP3 o WAV y obtén el texto listo para copiar o descargar.</p>
+        <div className="mb-6">
+          <Segmented label="Herramienta" options={TOOLS} value={tool} onChange={setTool} />
         </div>
 
+        <div className="max-w-3xl mb-6">
+          {tool === 'transcribir' ? (
+            <>
+              <h1 className="text-2xl md:text-3xl font-semibold tracking-tight mb-1.5">Transcribir audio y video</h1>
+              <p className="text-base text-muted">Sube uno o varios archivos MP4, MOV, MP3 o WAV y obtén el texto listo para copiar o descargar.</p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl md:text-3xl font-semibold tracking-tight mb-1.5">Comprimir video</h1>
+              <p className="text-base text-muted">Sube uno o varios videos y descárgalos en MP4, más livianos para enviar o publicar.</p>
+            </>
+          )}
+        </div>
+
+        {/* hidden y no desmontado: cambiar de pestaña no corta una transcripción o compresión en curso */}
+        <div hidden={tool !== 'comprimir'}>
+          <CompressPanel />
+        </div>
+
+        <div hidden={tool !== 'transcribir'}>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 flex flex-col gap-4">
             <DropZone
@@ -178,6 +205,7 @@ export default function App() {
               onRetry={() => selected && queue.retry(selected.id)}
             />
           </div>
+        </div>
         </div>
       </main>
 

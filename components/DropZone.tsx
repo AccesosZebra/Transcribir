@@ -2,21 +2,27 @@ import React, { useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 
 const ACCEPTED_EXTENSIONS = /\.(mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|ogg|flac)$/i;
+const VIDEO_EXTENSIONS = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
 
 interface DropZoneProps {
   disabled?: boolean;
   onFiles: (files: File[]) => void;
   /** Mensaje con los archivos rechazados, o null si todos fueron válidos. */
   onInvalid: (message: string | null) => void;
+  /** Solo video (compresor). */
+  videoOnly?: boolean;
 }
 
-function validate(file: File): string | null {
+function validate(file: File, videoOnly?: boolean): string | null {
+  if (videoOnly) {
+    return file.type.startsWith('video/') || VIDEO_EXTENSIONS.test(file.name) ? null : 'Ese archivo no es un video. Usa MP4, MOV, WEBM, MKV o AVI.';
+  }
   const typeOk = file.type.startsWith('video/') || file.type.startsWith('audio/') || ACCEPTED_EXTENSIONS.test(file.name);
   if (!typeOk) return 'Ese archivo no es de audio ni de video. Usa MP4, MOV, MP3, WAV, M4A o AAC.';
   return null;
 }
 
-export default function DropZone({ disabled, onFiles, onInvalid }: DropZoneProps) {
+export default function DropZone({ disabled, onFiles, onInvalid, videoOnly }: DropZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -25,7 +31,7 @@ export default function DropZone({ disabled, onFiles, onInvalid }: DropZoneProps
     const valid: File[] = [];
     const problems: string[] = [];
     for (const file of files) {
-      const problem = validate(file);
+      const problem = validate(file, videoOnly);
       if (problem) problems.push(`${file.name}: ${problem}`);
       else valid.push(file);
     }
@@ -67,7 +73,7 @@ export default function DropZone({ disabled, onFiles, onInvalid }: DropZoneProps
         ref={inputRef}
         type="file"
         multiple
-        accept="video/*,audio/*,.mp4,.mov,.mp3,.wav,.m4a,.aac"
+        accept={videoOnly ? 'video/*,.mp4,.mov,.mkv,.webm,.avi' : 'video/*,audio/*,.mp4,.mov,.mp3,.wav,.m4a,.aac'}
         className="hidden"
         onChange={(e) => {
           handle(e.target.files);
@@ -80,7 +86,7 @@ export default function DropZone({ disabled, onFiles, onInvalid }: DropZoneProps
       <p className="text-base font-medium text-fg mb-1">
         Arrastra tus archivos o <span className="underline underline-offset-4">examinar</span>
       </p>
-      <p className="text-sm text-muted">MP4, MOV, MP3, WAV, M4A, AAC</p>
+      <p className="text-sm text-muted">{videoOnly ? 'MP4, MOV, WEBM, MKV, AVI' : 'MP4, MOV, MP3, WAV, M4A, AAC'}</p>
     </div>
   );
 }

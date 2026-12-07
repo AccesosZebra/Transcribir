@@ -12,7 +12,7 @@ function newId(): string {
 }
 
 /** Traduce errores del proxy (sesión vencida, límite de uso) a mensajes claros. */
-function friendlyError(err: any): string {
+export function friendlyError(err: any): string {
   const msg = String(err?.message || '');
   if (/\b401\b|Sesión inválida|sesión expiró/i.test(msg)) return 'Tu sesión expiró. Cierra sesión y vuelve a entrar.';
   if (/\b429\b|Demasiadas peticiones/i.test(msg)) return 'Alcanzaste el límite de uso por hora. Intenta más tarde.';

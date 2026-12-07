@@ -5,6 +5,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -153,6 +155,125 @@ const proxyGemini = async (req, res, upstreamPath, search) => {
   res.end();
 };
 
+// ---- Compresor de video (FFmpeg en el servidor) ----
+// El video sube en trozos (Traefik corta peticiones de más de 60 s), se comprime con
+// un solo FFmpeg a la vez y se descarga. Los temporales se borran al descargar o en 1 h.
+const COMPRESS_CRF = { ligera: 23, media: 28, fuerte: 32 };
+const MAX_COMPRESS_BYTES = Number(process.env.MAX_COMPRESS_BYTES) || 4 * 1024 ** 3;
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+const JOB_TTL_MS = 60 * 60 * 1000;
+const jobs = new Map(); // id -> { email, dir, size, created, writing, running, done }
+
+const jobFiles = (j) => ({ input: path.join(j.dir, 'in'), output: path.join(j.dir, 'out.mp4') });
+
+const getJob = (id, email) => {
+  const j = jobs.get(id);
+  if (!j || j.email !== email) throw new HttpError(404, 'Ese archivo ya no está en el servidor. Vuelve a subirlo.');
+  return j;
+};
+
+const dropJob = (id) => {
+  const j = jobs.get(id);
+  if (!j) return;
+  jobs.delete(id);
+  fs.rm(j.dir, { recursive: true, force: true }, () => {});
+};
+
+setInterval(() => {
+  for (const [id, j] of jobs) if (!j.running && Date.now() - j.created > JOB_TTL_MS) dropJob(id);
+}, 15 * 60 * 1000).unref();
+
+// Un solo FFmpeg a la vez: el VPS lo comparten n8n y los dashboards.
+let ffmpegChain = Promise.resolve();
+const runExclusive = (fn) => {
+  const p = ffmpegChain.then(fn);
+  ffmpegChain = p.catch(() => {});
+  return p;
+};
+
+const ffmpegArgs = (input, output, crf) => [
+  '-hide_banner', '-loglevel', 'error', '-y', '-i', input,
+  '-map', '0:v:0', '-map', '0:a:0?', // solo el video y el primer audio (los MOV traen pistas que MP4 no admite)
+  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(crf),
+  '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-pix_fmt', 'yuv420p', // H.264 4:2:0 exige lados pares; se reproduce en todo
+  '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output,
+];
+
+const compress = async (req, res, id, action) => {
+  const s = requireSession(req);
+
+  if (!id && req.method === 'POST') {
+    const newId = crypto.randomUUID();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compress-'));
+    const j = { email: s.email, dir, size: 0, created: Date.now() };
+    fs.writeFileSync(jobFiles(j).input, '');
+    jobs.set(newId, j);
+    return sendJson(res, 200, { id: newId });
+  }
+  if (!id) throw new HttpError(404, 'Ruta no encontrada');
+  const j = getJob(id, s.email);
+  const { input, output } = jobFiles(j);
+
+  if (!action && req.method === 'PUT') {
+    if (j.writing || j.running || j.done) throw new HttpError(409, 'El archivo ya se está procesando');
+    const offset = Number(new URL(req.url, 'http://x').searchParams.get('offset'));
+    if (offset !== j.size) throw new HttpError(409, 'Trozo fuera de orden');
+    j.writing = true;
+    try {
+      const chunk = await readRaw(req);
+      if (j.size + chunk.length > MAX_COMPRESS_BYTES) {
+        throw new HttpError(413, `El video supera el máximo de ${Math.round(MAX_COMPRESS_BYTES / 1024 ** 3)} GB`);
+      }
+      await fs.promises.appendFile(input, chunk);
+      j.size += chunk.length;
+    } finally {
+      j.writing = false;
+    }
+    return sendJson(res, 200, { size: j.size });
+  }
+
+  if (action === 'run' && req.method === 'POST') {
+    const crf = COMPRESS_CRF[new URL(req.url, 'http://x').searchParams.get('level')];
+    if (!crf) throw new HttpError(400, 'Nivel de compresión inválido');
+    if (j.size === 0) throw new HttpError(400, 'El archivo está vacío');
+    if (j.running || j.writing) throw new HttpError(409, 'El archivo ya se está procesando');
+    j.running = true;
+    try {
+      await runExclusive(() => new Promise((resolve, reject) => {
+        if (res.destroyed) return reject(new HttpError(499, 'Cancelado'));
+        const child = spawn('nice', ['-n', '10', FFMPEG, ...ffmpegArgs(input, output, crf)], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let stderr = '';
+        child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-2000); });
+        // Si el usuario cierra la pestaña, no seguir gastando CPU.
+        const kill = () => child.kill('SIGKILL');
+        res.on('close', kill);
+        child.on('error', reject);
+        child.on('close', (code) => {
+          res.off('close', kill);
+          if (code === 0) return resolve();
+          console.error(`ffmpeg salió con ${code}:`, stderr);
+          reject(new HttpError(422, 'No se pudo comprimir este archivo. Revisa que sea un video válido.'));
+        });
+      }));
+    } finally {
+      j.running = false;
+    }
+    j.done = true;
+    fs.rm(input, { force: true }, () => {});
+    return sendJson(res, 200, { size: fs.statSync(output).size });
+  }
+
+  if (action === 'download' && req.method === 'GET') {
+    if (!j.done) throw new HttpError(409, 'El video todavía no está listo');
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(output).size, 'Cache-Control': 'no-store' });
+    res.on('finish', () => dropJob(id));
+    fs.createReadStream(output).pipe(res);
+    return;
+  }
+
+  throw new HttpError(404, 'Ruta no encontrada');
+};
+
 // ---- Archivos estáticos (SPA) ----
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -196,6 +317,8 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/gemini/')) return await proxyGemini(req, res, pathname.slice('/api/gemini'.length), search);
     // El SDK reescribe la URL de subida reanudable al host de la app conservando su ruta.
     if (pathname === '/upload/v1beta/files') return await proxyGemini(req, res, pathname, search);
+    const cm = pathname.match(/^\/api\/compress(?:\/([\w-]+)(?:\/(run|download))?)?$/);
+    if (cm) return await compress(req, res, cm[1], cm[2]);
     if (pathname.startsWith('/api/')) throw new HttpError(404, 'Ruta no encontrada');
   } catch (err) {
     const status = err.status || 500;
