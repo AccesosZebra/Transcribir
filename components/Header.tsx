@@ -12,7 +12,7 @@ export default function Header({ email, onLogout }: HeaderProps) {
       <div className="h-16 max-w-7xl mx-auto px-4 lg:px-12 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <img src="/LOGO.png" alt="Zebra" className="logo h-5 w-auto" />
-          <span className="label hidden sm:inline">Herramientas</span>
+          <span className="label hidden sm:inline">MP4</span>
         </div>
         {email && onLogout && (
           <div className="flex items-center gap-4 min-w-0">
